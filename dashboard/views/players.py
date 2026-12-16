@@ -14,10 +14,19 @@ COMPARE = {
     "gpm": "Gold/min",
     "cs_pm": "CS/min",
     "vspm": "Vision/min",
+    "wards_pm": "Wards killed/min",
     "dmg_share": "Damage share %",
     "winrate": "Win rate %",
 }
-TREND = {"kda": "KDA", "dpm": "Damage/min", "gpm": "Gold/min", "cs_pm": "CS/min", "kp": "KP %", "vspm": "Vision/min"}
+TREND = {
+    "kda": "KDA",
+    "dpm": "Damage/min",
+    "gpm": "Gold/min",
+    "cs_pm": "CS/min",
+    "kp": "KP %",
+    "vspm": "Vision/min",
+    "wards_pm": "Wards killed/min",
+}
 
 scope = filters.current()
 pl = scope.only(queries.player_games())
@@ -63,6 +72,8 @@ with tab_rank:
             "Gold/min": view["gpm"],
             "CS/min": view["cs_pm"],
             "Vision/min": view["vspm"],
+            "Wards killed/min": view["wards_pm"],
+            "Forward %": view["forward"],
             "Champions": view["n_champions"],
         }
     )
@@ -83,6 +94,8 @@ with tab_rank:
             "Gold/min": NUM(format="%.0f"),
             "CS/min": NUM(format="%.1f"),
             "Vision/min": NUM(format="%.2f"),
+            "Wards killed/min": NUM(format="%.2f"),
+            "Forward %": PCT(),
             "Champions": NUM(format="%d", width="small"),
         },
     )
@@ -98,12 +111,13 @@ with tab_player:
 
     team_color = colors.distinct_colors([row["team_id"]])[0]
     entity_banner(row["team_id"], row["player"], team_color, subtitle=row["team"], size=48)
-    k = st.columns(5)
+    k = st.columns(6)
     k[0].metric("Games", f"{row['wins']:.0f}–{row['games'] - row['wins']:.0f}")
     k[1].metric("KDA", f"{row['kda']:.2f}")
     k[2].metric("KP", f"{row['kp']:.0f} %")
     k[3].metric("Damage/min", metrics.fmt_int(row["dpm"]))
     k[4].metric("CS/min", "–" if pd.isna(row["cs_pm"]) else f"{row['cs_pm']:.1f}")
+    k[5].metric("Wards killed/min", f"{row['wards_pm']:.2f}")
 
     left, right = st.columns([2, 3])
     with left:

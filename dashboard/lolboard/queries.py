@@ -26,7 +26,7 @@ TEAMS_SQL = """
 SELECT tg.game_id, g.series_id, g.sequence_number AS game_no, tg.team_id, t.name AS team, tg.side, tg.won,
        tg.kills, tg.deaths, tg.assists, tg.net_worth, tg.total_money_earned, tg.first_kill,
        tg.structures_destroyed, tg.damage_dealt, tg.damage_taken, tg.experience_points, tg.vision_score,
-       tg.objectives_json
+       tg.forward_percentage, tg.objectives_json
 FROM team_games tg
 JOIN games g ON g.game_id = tg.game_id
 LEFT JOIN teams t ON t.team_id = tg.team_id
@@ -35,8 +35,10 @@ LEFT JOIN teams t ON t.team_id = tg.team_id
 PLAYERS_SQL = """
 SELECT game_id, series_id, game_no, team_id, team, side, won, player_id, player, role, champion_id, champion,
        duration_s, kills, deaths, assists, net_worth, total_money_earned, first_kill, structures_destroyed,
-       damage_dealt, damage_taken, vision_score, experience_points,
-       unit_kills_json, multikills_json, inventory_json
+       damage_dealt, damage_taken, vision_score, forward_percentage, experience_points,
+       unit_kills_json, multikills_json, inventory_json,
+       wards_destroyed, minion_kills, neutral_minion_kills, towers_destroyed, turret_plates,
+       scuttle_crabs, void_grubs, dragons, barons, heralds
 FROM v_player_games
 """
 

@@ -21,5 +21,6 @@ pages = [
     st.Page("views/teams.py", title="Teams", icon="🛡️", url_path="teams"),
     st.Page("views/players.py", title="Players", icon="👤", url_path="players"),
     st.Page("views/champions.py", title="Champions", icon="⚔️", url_path="champions"),
+    st.Page("views/meta.py", title="Meta", icon="📈", url_path="meta"),
 ]
 st.navigation(pages).run()

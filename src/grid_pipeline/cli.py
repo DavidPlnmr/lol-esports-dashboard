@@ -52,6 +52,8 @@ def cmd_sync(cfg: PipelineConfig, args: argparse.Namespace) -> None:
     conn = connect_and_migrate(cfg.dsn)
     print(f"PostgreSQL connection OK: {mask_dsn(cfg.dsn)}")
     opts = _sync_options(args)
+    if opts.offline and opts.refresh:
+        sys.exit("--offline and --refresh are contradictory: refreshing needs the API.")
     if not (opts.tournaments or opts.tournament_ids or opts.series_ids):
         print("No filter: ALL tournaments in the period will be imported.")
     result = run_sync(conn, cfg, opts)
@@ -104,6 +106,7 @@ def _sync_options(args: argparse.Namespace) -> SyncOptions:
         max_series=args.max_series,
         sleep=args.sleep,
         offline=args.offline,
+        refresh=args.refresh,
     )
 
 
@@ -132,6 +135,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_period(s)
     s.add_argument("--max-series", type=int, help="Limit the number of series processed")
     s.add_argument("--sleep", type=float, default=0.3, help="Pause (s) between two API calls")
+    s.add_argument(
+        "--refresh", action="store_true", help="Re-download series even if cached (needed after adding new fields)"
+    )
     s.add_argument("--offline", action="store_true", help="Use only the local cache (raw/)")
     s.set_defaults(func=cmd_sync)
 

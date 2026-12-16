@@ -45,9 +45,11 @@ class LocalCache:
         series_id: str,
         query: str,
         var_name: str,
+        force: bool = False,
     ) -> tuple[dict[str, Any] | None, bool]:
+        """Return (state, from_cache). `force` re-downloads a finished series even if it is cached."""
         cached = self.read_state(series_id)
-        if cached and cached.get("finished"):
+        if cached and cached.get("finished") and not force:
             return cached, True
 
         data = client.query_state(query, {var_name: series_id})

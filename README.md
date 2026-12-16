@@ -55,7 +55,8 @@ make dashboard    # http://localhost:8501
 ```
 
 Pages: **Series** (details, scoreboards, draft, objectives), **Teams** (ranking, profile, radar comparison,
-head-to-head), **Players** (ranking, profile, trends, radar comparison), **Champions** (picks, bans, win rate).
+head-to-head), **Players** (ranking, profile, trends, radar comparison), **Champions** (picks, bans, win rate), **Meta** (patch trends: duration, side win rate, champion
+presence, objectives that win games, game records).
 Sidebar filters (competition, stage, patch) apply to every page. Deep link to a series:
 `/series?series=<id>`.
 
@@ -85,13 +86,15 @@ src/grid_pipeline/   ETL package (CLI: grid-pipeline)
   sync.py, cli.py      import orchestration, command line
 dashboard/           Streamlit app: app.py, views/ (one page per file)
   lolboard/            queries.py (SQL) -> metrics.py (pure pandas) -> components, charts
-tests/               pytest
+tests/               pytest; the dashboard pages are tested on synthetic data (no database needed)
 ```
 
 `metrics.py` has no Streamlit or SQL dependency, so it is unit-tested; only `db.py` and `queries.py` touch
 PostgreSQL. The dashboard connection is read-only.
 
 Data model: `tournaments`, `series`, `games`, `teams`, `players`, `champions`, `team_games`, `player_games`, `draft_actions`, plus views `v_series`, `v_games`, `v_player_games`, `v_draft`. Detailed stats (objectives, unit kills, inventory, multikills) are stored as `JSONB`.
+Per-player counters derived from them (wards destroyed, minions, turret plates, dragons, ...) are real columns
+of `player_games`, backfilled automatically on migration.
 
 ## Development
 
@@ -115,7 +118,8 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every push.
 
 ## Limitations
 
-- GRID Open Access exposes no player roles, nationalities or photos; role columns are hidden when empty.
+- GRID Open Access exposes no player roles, nationalities, photos, healing, damage mitigation, crowd-control time or
+  wards placed (wards destroyed are available); role columns are hidden when empty.
 - The dashboard loads whole tables in memory (60 s cache): fine for tens of thousands of games.
 - Team logos come from GRID's CDN and champion icons from Riot's Data Dragon; they are loaded at display time, not
   stored. Check their terms before any public use. Not affiliated with Riot Games or GRID.

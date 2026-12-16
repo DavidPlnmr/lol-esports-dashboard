@@ -137,3 +137,54 @@ def gold_diff_chart(
     fig.add_hline(y=0, line_width=1, line_color="rgba(127,127,127,.5)")
     fig.update_yaxes(title=f"Final gold diff · ↑ {team_a} / ↓ {team_b}", zeroline=False)
     return _base(fig, 280).update_layout(showlegend=False)
+
+
+def line_by_patch(
+    df: pd.DataFrame, y: str, ytitle: str, patches: list[str], color: str | None = None, hline: float | None = None
+) -> go.Figure:
+    """One line per `color` value (or a single line) across ordered patches."""
+    fig = go.Figure()
+    groups = [(ytitle, df)] if color is None else list(df.groupby(color, sort=False))
+    for i, (name, d) in enumerate(groups):
+        d = d.set_index("patch").reindex(patches).reset_index()
+        fig.add_scatter(
+            x=d["patch"],
+            y=d[y],
+            mode="lines+markers",
+            name=str(name),
+            line=dict(color=PALETTE[i % len(PALETTE)]),
+            connectgaps=False,
+            hovertemplate="Patch %{x} · %{y:.1f}<extra>" + str(name) + "</extra>",
+        )
+    if hline is not None:
+        fig.add_hline(y=hline, line_width=1, line_dash="dot", line_color="rgba(127,127,127,.6)")
+    # type="category": otherwise Plotly parses "16.11" as the number 16.11 and puts it before "16.7".
+    fig.update_xaxes(title="Patch", type="category", categoryorder="array", categoryarray=patches)
+    fig.update_yaxes(title=ytitle)
+    return _base(fig, 300).update_layout(showlegend=color is not None)
+
+
+def histogram(values: pd.Series, xtitle: str, bin_size: float) -> go.Figure:
+    fig = go.Figure(go.Histogram(x=values.dropna(), xbins=dict(size=bin_size), marker_color=PALETTE[0]))
+    fig.update_xaxes(title=xtitle)
+    fig.update_yaxes(title="Games")
+    return _base(fig, 300).update_layout(showlegend=False, bargap=0.05)
+
+
+def winrate_bars(df: pd.DataFrame, label: str = "milestone") -> go.Figure:
+    """Win rate when a milestone is achieved, with the 50 % reference line."""
+    d = df.sort_values("winrate")
+    fig = go.Figure(
+        go.Bar(
+            x=d["winrate"],
+            y=d[label],
+            orientation="h",
+            marker_color=PALETTE[0],
+            text=d["winrate"].map("{:.0f}%".format),
+            textposition="outside",
+            hovertemplate="%{y} · %{x:.1f}% wins<extra></extra>",
+        )
+    )
+    fig.add_vline(x=50, line_width=1, line_dash="dot", line_color="rgba(127,127,127,.6)")
+    fig.update_xaxes(range=[0, 100], title="Win rate when achieved (%)")
+    return _base(fig, 320).update_layout(showlegend=False)

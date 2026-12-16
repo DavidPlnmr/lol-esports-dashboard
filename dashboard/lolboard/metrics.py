@@ -226,6 +226,7 @@ def enrich_players(players: pd.DataFrame, teams: pd.DataFrame, games: pd.DataFra
     df["dpm"] = df["damage_dealt"] / df["minutes"]
     df["gpm"] = df["total_money_earned"] / df["minutes"]
     df["vspm"] = df["vision_score"] / df["minutes"]
+    df["wards_pm"] = df["wards_destroyed"] / df["minutes"]
     df["dmg_share"] = df["damage_dealt"] / df["team_damage"].replace(0, np.nan) * 100
     df["cs"] = df["unit_kills_json"].map(lambda u: cs_total(u, pattern))
     df["cs_pm"] = df["cs"] / df["minutes"]
@@ -265,6 +266,8 @@ def player_summary(df: pd.DataFrame, by: str = "player_id") -> pd.DataFrame:
             damage=("damage_dealt", "sum"),
             gold=("total_money_earned", "sum"),
             vision=("vision_score", "sum"),
+            wards=("wards_destroyed", "sum"),
+            forward=("forward_percentage", "mean"),
             minutes=("minutes", "sum"),
             team_kills=("team_kills", "sum"),
             dmg_share=("dmg_share", "mean"),
@@ -281,6 +284,7 @@ def player_summary(df: pd.DataFrame, by: str = "player_id") -> pd.DataFrame:
     out["dpm"] = out["damage"] / out["minutes"]
     out["gpm"] = out["gold"] / out["minutes"]
     out["vspm"] = out["vision"] / out["minutes"]
+    out["wards_pm"] = out["wards"] / out["minutes"]
     out["cs_pm"] = out["cs"] / out["minutes_cs"].replace(0, np.nan)
     out["role_rank"] = out["role"].map(role_rank)
     out["role_txt"] = out["role"].map(role_label)
@@ -324,6 +328,7 @@ def team_summary(tg: pd.DataFrame, series: pd.DataFrame) -> pd.DataFrame:
             first_blood=("first_kill", "mean"),
             first_tower=("first_tower", "mean"),
             first_dragon=("first_dragon", "mean"),
+            forward=("forward_percentage", "mean"),
         )
         .reset_index()
     )
@@ -414,3 +419,130 @@ def series_table(games: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame(rows, columns=cols)
     out["score"] = out["score_a"].astype(str) + " – " + out["score_b"].astype(str)
     return out.sort_values("date", ascending=False, na_position="last").reset_index(drop=True)
+
+
+# --------------------------------------------------------------------------- #
+# Meta: trends by patch
+# --------------------------------------------------------------------------- #
+MIN_GAME_MINUTES, MAX_GAME_MINUTES = 10, 90  # outside this range the duration is treated as a data error
+
+
+def patch_key(patch: str | None) -> tuple[int, ...]:
+    """'16.10' -> (16, 10), so patches sort numerically ('16.10' after '16.9')."""
+    parts = re.findall(r"\d+", patch or "")
+    return tuple(int(p) for p in parts) if parts else (-1,)
+
+
+def sort_patches(patches) -> list[str]:
+    return sorted({p for p in patches if isinstance(p, str)}, key=patch_key)
+
+
+def valid_minutes(minutes: pd.Series) -> pd.Series:
+    """Durations in minutes, with implausible values (data errors) replaced by NaN."""
+    return minutes.where(minutes.between(MIN_GAME_MINUTES, MAX_GAME_MINUTES))
+
+
+def patch_summary(tg: pd.DataFrame) -> pd.DataFrame:
+    """One row per patch: games, average duration, blue-side win rate, kills and objectives per game."""
+    if tg.empty:
+        return pd.DataFrame()
+    per_game = tg.groupby("game_id").agg(
+        patch=("patch", "first"),
+        minutes=("minutes", "first"),
+        kills=("kills", "sum"),
+        dragons=("dragons", "sum"),
+        barons=("barons", "sum"),
+        heralds=("heralds", "sum"),
+        grubs=("grubs", "sum"),
+        towers=("towers", "sum"),
+    )
+    per_game["minutes"] = valid_minutes(per_game["minutes"])
+    per_game["kills_pm"] = per_game["kills"] / per_game["minutes"]
+    per_game["blue_win"] = tg[tg["side"] == "blue"].set_index("game_id")["won"]
+    out = (
+        per_game.dropna(subset=["patch"])
+        .groupby("patch")
+        .agg(
+            games=("kills", "size"),
+            minutes=("minutes", "mean"),
+            blue_wr=("blue_win", "mean"),
+            kills=("kills", "mean"),
+            kills_pm=("kills_pm", "mean"),
+            dragons=("dragons", "mean"),
+            barons=("barons", "mean"),
+            heralds=("heralds", "mean"),
+            grubs=("grubs", "mean"),
+            towers=("towers", "mean"),
+        )
+        .reset_index()
+    )
+    out["blue_wr"] = out["blue_wr"] * 100
+    return out.sort_values("patch", key=lambda s: s.map(patch_key)).reset_index(drop=True)
+
+
+def champion_patch_stats(players: pd.DataFrame, drafts: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
+    """Picks, bans, presence and win rate for every (patch, champion)."""
+    if players.empty:
+        return pd.DataFrame()
+    games_per_patch = games.groupby("patch").size()
+    picks = players.groupby(["patch", "champion"]).agg(picks=("game_id", "nunique"), wins=("won", "sum"))
+    d = drafts.merge(games[["game_id", "patch"]], on="game_id")
+    bans = d[d["action"] == "ban"].dropna(subset=["champion"]).groupby(["patch", "champion"])["game_id"].nunique()
+    out = picks.join(bans.rename("bans"), how="outer").fillna(0).reset_index()
+    total = out["patch"].map(games_per_patch)
+    out["presence"] = (out["picks"] + out["bans"]) / total * 100
+    out["pick_rate"] = out["picks"] / total * 100
+    out["ban_rate"] = out["bans"] / total * 100
+    out["winrate"] = out["wins"] / out["picks"].replace(0, np.nan) * 100
+    return out
+
+
+def presence_change(stats: pd.DataFrame, patch: str, previous: str | None) -> pd.DataFrame:
+    """Champion table for `patch` with its presence change (in points) versus `previous`."""
+    cur = stats[stats["patch"] == patch].drop(columns="patch")
+    if previous is None:
+        return cur.assign(previous=np.nan, delta=np.nan).sort_values("presence", ascending=False)
+    prev = stats[stats["patch"] == previous].set_index("champion")["presence"].rename("previous")
+    out = cur.merge(prev, on="champion", how="left")
+    out["delta"] = out["presence"] - out["previous"].fillna(0)
+    return out.sort_values("presence", ascending=False).reset_index(drop=True)
+
+
+def objective_impact(tg: pd.DataFrame) -> pd.DataFrame:
+    """Win rate of a team when it achieves a milestone, versus when it does not."""
+    if tg.empty:
+        return pd.DataFrame()
+    milestones = {
+        "First blood": tg["first_kill"] == 1,
+        "First tower": tg["first_tower"] == 1,
+        "First dragon": tg["first_dragon"] == 1,
+        "At least one baron": tg["barons"] > 0,
+        "3+ dragons": tg["dragons"] >= 3,
+        "More kills than the opponent": tg["kills"] > tg["opp_kills"],
+        "Most gold at the end": tg["gold_diff"] > 0,
+    }
+    rows = []
+    for label, achieved in milestones.items():
+        valid = achieved.notna()
+        done, not_done = tg[valid & achieved], tg[valid & ~achieved]
+        rows.append(
+            {
+                "milestone": label,
+                "games": len(done),
+                "winrate": done["won"].mean() * 100 if len(done) else np.nan,
+                "winrate_otherwise": not_done["won"].mean() * 100 if len(not_done) else np.nan,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def game_table(games: pd.DataFrame, tg: pd.DataFrame) -> pd.DataFrame:
+    """One row per game with total kills and final gold gap, used for records and rankings."""
+    agg = tg.groupby("game_id").agg(
+        total_kills=("kills", "sum"),
+        gold_gap=("gold_diff", lambda s: s.abs().max()),
+    )
+    out = games.merge(agg, on="game_id", how="left")
+    out["minutes"] = valid_minutes(out["minutes"])
+    out["matchup"] = out["blue_team_name"].fillna("?") + " vs " + out["red_team_name"].fillna("?")
+    return out

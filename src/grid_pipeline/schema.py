@@ -1,11 +1,20 @@
 import psycopg
 
-from grid_pipeline.spec import PLAYER_JSON_MAP, STAT_MAP, TEAM_JSON_MAP
+from grid_pipeline.derived import derive_player_counters
+from grid_pipeline.spec import DERIVED_PLAYER_COLS, PLAYER_JSON_MAP, STAT_MAP, TEAM_JSON_MAP
 
 
 def _cols(mapping: list[tuple[str, str]], sql_type: str = "NUMERIC") -> str:
     return ",\n  ".join(f"{c} {sql_type}" for c, _ in mapping)
 
+
+def _alters(table: str, columns: list[str]) -> str:
+    """Idempotent ADD COLUMN statements so databases created before a column existed get migrated."""
+    return "\n".join(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {c} NUMERIC;" for c in columns)
+
+
+TEAM_ALTERS = _alters("team_games", [c for c, _ in STAT_MAP])
+PLAYER_ALTERS = _alters("player_games", [c for c, _ in STAT_MAP] + DERIVED_PLAYER_COLS)
 
 SCHEMA_SQL = f"""
 CREATE TABLE IF NOT EXISTS tournaments (
@@ -69,6 +78,7 @@ CREATE TABLE IF NOT EXISTS team_games (
   {_cols(TEAM_JSON_MAP, "JSONB")},
   PRIMARY KEY (game_id, team_id)
 );
+{TEAM_ALTERS}
 
 CREATE TABLE IF NOT EXISTS player_games (
   game_id TEXT NOT NULL REFERENCES games(game_id) ON DELETE CASCADE,
@@ -78,8 +88,10 @@ CREATE TABLE IF NOT EXISTS player_games (
   role TEXT,
   {_cols(STAT_MAP)},
   {_cols(PLAYER_JSON_MAP, "JSONB")},
+  {",\n  ".join(f"{c} NUMERIC" for c in DERIVED_PLAYER_COLS)},
   PRIMARY KEY (game_id, player_id)
 );
+{PLAYER_ALTERS}
 
 CREATE TABLE IF NOT EXISTS draft_actions (
   game_id TEXT NOT NULL REFERENCES games(game_id) ON DELETE CASCADE,
@@ -173,11 +185,13 @@ SELECT
   pg.damage_dealt,
   pg.damage_taken,
   pg.vision_score,
+  pg.forward_percentage,
   pg.experience_points,
   pg.unit_kills_json,
   pg.multikills_json,
   pg.inventory_json,
-  pg.objectives_json
+  pg.objectives_json,
+  {", ".join(f"pg.{c}" for c in DERIVED_PLAYER_COLS)}
 FROM player_games pg
 JOIN games g             ON g.game_id = pg.game_id
 JOIN series s            ON s.series_id = g.series_id
@@ -215,8 +229,27 @@ LEFT JOIN champions c    ON c.champion_id = d.champion_id;
 """
 
 
+def backfill_player_counters(conn: psycopg.Connection) -> int:
+    """Fill the derived counters of rows imported before they existed (computed from the stored JSON)."""
+    rows = conn.execute(
+        f"SELECT game_id, player_id, unit_kills_json, objectives_json FROM player_games WHERE {DERIVED_PLAYER_COLS[0]} IS NULL"
+    ).fetchall()
+    if rows:
+        assignments = ", ".join(f"{c} = %s" for c in DERIVED_PLAYER_COLS)
+        conn.cursor().executemany(
+            f"UPDATE player_games SET {assignments} WHERE game_id = %s AND player_id = %s",
+            [
+                (*derive_player_counters(units, objs).values(), game_id, player_id)
+                for game_id, player_id, units, objs in rows
+            ],
+        )
+    conn.commit()
+    return len(rows)
+
+
 def connect_and_migrate(dsn: str) -> psycopg.Connection:
     conn = psycopg.connect(dsn)
     with conn.transaction():
         conn.execute(SCHEMA_SQL)
+    backfill_player_counters(conn)
     return conn

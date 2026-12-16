@@ -28,6 +28,7 @@ def scoreboard(players: pd.DataFrame) -> None:
             "Damage": players["damage_dealt"],
             "Damage %": players["dmg_share"],
             "Vision": players["vision_score"],
+            "Wards killed": players["wards_destroyed"],
             "CS*": players["cs"],
             "Multi-kills": players["multikills"],
             "Final build": players["items"],
@@ -51,6 +52,7 @@ def scoreboard(players: pd.DataFrame) -> None:
             "Damage": NUM(format="%d"),
             "Damage %": st.column_config.ProgressColumn("Damage %", min_value=0, max_value=50, format="%.0f"),
             "Vision": NUM(format="%d", width="small"),
+            "Wards killed": NUM(format="%d", width="small"),
             "CS*": NUM(
                 format="%d",
                 width="small",

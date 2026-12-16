@@ -31,6 +31,7 @@ class SyncOptions:
     max_series: int | None = None
     sleep: float = 0.3
     offline: bool = False
+    refresh: bool = False  # re-download finished series even if cached (e.g. after adding fields)
 
 
 @dataclass
@@ -92,13 +93,19 @@ def _select_offline(cache: LocalCache, opts: SyncOptions) -> dict[str, dict[str,
 
 
 def fetch_state_tolerant(
-    cache: LocalCache, client: GridClient, builder: SchemaQueryBuilder, series_id: str, query: str, var: str
+    cache: LocalCache,
+    client: GridClient,
+    builder: SchemaQueryBuilder,
+    series_id: str,
+    query: str,
+    var: str,
+    force: bool = False,
 ) -> tuple[dict[str, Any] | None, bool]:
     """Fetch a series state; if the API rejects fields (older series), drop them and retry."""
     spec = STATE_SPEC
     for _ in range(5):
         try:
-            return cache.get_or_fetch_state(client, series_id, query, var)
+            return cache.get_or_fetch_state(client, series_id, query, var, force)
         except GridError as exc:
             paths = unsupported_field_paths(exc.errors)
             if not paths:
@@ -142,7 +149,7 @@ def run_sync(conn: psycopg.Connection, cfg: PipelineConfig, opts: SyncOptions) -
             if client is None:
                 state, cached = cache.read_state(series_id), True
             else:
-                state, cached = fetch_state_tolerant(cache, client, builder, series_id, query, var)
+                state, cached = fetch_state_tolerant(cache, client, builder, series_id, query, var, opts.refresh)
         except GridError as exc:
             result.errors.append((series_id, str(exc)[:200]))
             print(f"{prefix} ERROR")

@@ -72,3 +72,17 @@ def test_cli_rejects_invalid_date():
 
     with pytest.raises(SystemExit):
         build_parser().parse_args(["tournaments", "--since", "01/02/2026"])
+
+
+def test_new_fields_are_requested_and_stored():
+    from grid_pipeline.spec import GAME_SPEC, STAT_MAP
+
+    assert ("forward_percentage", "forwardPercentage") in STAT_MAP
+    teams, players = GAME_SPEC["teams"], GAME_SPEC["teams"]["players"]
+    assert teams["forwardPercentage"] and players["forwardPercentage"]
+
+
+def test_cli_refresh_flag():
+    from grid_pipeline.cli import _sync_options, build_parser
+
+    assert _sync_options(build_parser().parse_args(["sync", "--refresh"])).refresh is True

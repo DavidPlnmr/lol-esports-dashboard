@@ -56,6 +56,7 @@ with tab_rank:
             "Towers": view["towers"],
             "First blood %": view["first_blood"],
             "First tower %": view["first_tower"],
+            "Forward %": view["forward"],
         }
     )
     st.dataframe(
@@ -71,6 +72,7 @@ with tab_rank:
             "Red side %": PCT(),
             "First blood %": PCT(),
             "First tower %": PCT(),
+            "Forward %": PCT(),
             "Duration (min)": NUM(format="%.1f"),
             "Kills/game": NUM(format="%.1f"),
             "Gold diff": NUM(format="%+,.0f"),

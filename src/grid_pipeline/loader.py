@@ -5,7 +5,9 @@ from typing import Any
 
 import psycopg
 
+from grid_pipeline.derived import derive_player_counters
 from grid_pipeline.spec import (
+    DERIVED_PLAYER_COLS,
     PLAYER_JSON_MAP,
     ROLE_ALIASES,
     STAT_MAP,
@@ -53,6 +55,7 @@ class PostgresSeriesLoader:
             ["game_id", "team_id", "player_id", "champion_id", "role"]
             + [c for c, _ in STAT_MAP]
             + [c for c, _ in PLAYER_JSON_MAP]
+            + DERIVED_PLAYER_COLS
         )
         self.team_placeholders = ",".join("%s::jsonb" if c.endswith("_json") else "%s" for c in self.team_cols)
         self.player_placeholders = ",".join("%s::jsonb" if c.endswith("_json") else "%s" for c in self.player_cols)
@@ -232,6 +235,7 @@ class PostgresSeriesLoader:
                 [game_id, team_id, player_id, champ_id, role]
                 + [scalar(p.get(gf)) for _, gf in STAT_MAP]
                 + [scalar(p.get(gf)) for _, gf in PLAYER_JSON_MAP]
+                + list(derive_player_counters(p.get("unitKills"), p.get("objectives")).values())
             )
             self.conn.execute(
                 f"""INSERT INTO player_games({",".join(self.player_cols)}) VALUES ({self.player_placeholders})

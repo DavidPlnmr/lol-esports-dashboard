@@ -32,7 +32,9 @@ STAT_MAP = [
     ("damage_taken", "damageTaken"),
     ("experience_points", "experiencePoints"),
     ("vision_score", "visionScore"),
+    ("forward_percentage", "forwardPercentage"),
 ]
+
 
 TEAM_JSON_MAP = [
     ("objectives_json", "objectives"),
@@ -101,3 +103,22 @@ def prune_spec(spec: dict, paths: list[list[str]]) -> dict:
         if [k] not in paths
     }
     return out
+
+
+# Per-player counters derived from the stored JSON (no extra API field needed): column -> matching rule.
+# Unit kills are matched on the exact `unitName`, objectives on the `id` prefix.
+UNIT_KILL_COUNTERS = {
+    "wards_destroyed": "ward",
+    "minion_kills": "minion",
+    "neutral_minion_kills": "neutralMinion",
+}
+OBJECTIVE_COUNTERS = {
+    "towers_destroyed": "destroyTower",
+    "turret_plates": "destroyTurretPlate",
+    "scuttle_crabs": "slayRiftScuttler",
+    "void_grubs": "slayVoidGrub",
+    "dragons": "slayDragon",
+    "barons": "slayBaron",
+    "heralds": "slayRiftHerald",
+}
+DERIVED_PLAYER_COLS = [*UNIT_KILL_COUNTERS, *OBJECTIVE_COUNTERS]
